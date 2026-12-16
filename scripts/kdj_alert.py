@@ -121,9 +121,15 @@ def fetch_daily(code: str) -> tuple[list[dict], str]:
             (lambda: ak.fund_etf_hist_sina(symbol=sina_symbol(code)), "新浪"),
         )
     else:
+        # akshare 1.20.46+ 将 stock_zh_a_hist / stock_zh_a_daily 更名为
+        # stock_zh_a_hist_em / stock_zh_a_hist_sina；旧版本仍使用旧名。
+        hist_em = getattr(ak, "stock_zh_a_hist_em", None) or getattr(ak, "stock_zh_a_hist", None)
+        hist_sina = getattr(ak, "stock_zh_a_hist_sina", None) or getattr(ak, "stock_zh_a_daily", None)
+        if hist_em is None or hist_sina is None:
+            raise RuntimeError("当前 akshare 版本缺少 A 股历史行情接口")
         fetchers = (
-            (lambda: ak.stock_zh_a_hist(symbol=code, period="daily", adjust=""), "东财"),
-            (lambda: ak.stock_zh_a_daily(symbol=sina_symbol(code), adjust=""), "新浪"),
+            (lambda: hist_em(symbol=code, period="daily", adjust=""), "东财"),
+            (lambda: hist_sina(symbol=sina_symbol(code), adjust=""), "新浪"),
         )
 
     errors = []
@@ -434,9 +440,11 @@ def main() -> int:
             log(f"  {label} 检查失败: {exc}")
             failures.append(f"{code}: {exc}")
 
-    if failures and not signals and not oversold:
-        log("所有标的检查失败:\n  " + "\n  ".join(failures))
+    if failures and not statuses:
+        log("没有成功完成任何标的检查:\n  " + "\n  ".join(failures))
         return 1
+    if failures:
+        log(f"部分标的检查失败（{len(failures)} 个），继续处理已成功的标的")
 
     if signals:
         prefix = "【测试】" if force else ""
